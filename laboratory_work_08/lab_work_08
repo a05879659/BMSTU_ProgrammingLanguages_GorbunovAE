@@ -1,0 +1,274 @@
+from tkinter import *
+from tkinter.messagebox import *
+from math import atan, pi, isfinite
+
+def SeriesY():
+    #функция y(x), вычисляемая через ряд с точностью eps
+    eps = 0.0001
+    Lfun = []
+    for x in GetX():
+        an = -1 / x
+        Sum = 0
+        n = 0
+        while abs(an) > eps:
+            Sum += an
+            n += 1
+            an *= -(2 * n - 1) / ((2 * n + 1) * x ** 2)
+        Lfun.append((x, -pi / 2 + Sum))
+    return Lfun
+
+def FunZ():
+    #функция z(x) = arctg(x) + b
+    return [(x, atan(x) + dY) for x in GetX()]
+
+def GetX():
+    #значения аргумента от Xmin до Xmax с шагом dx
+    n = int((Xmax - Xmin) / step + 1e-9)
+    Lx = [Xmin + i * step for i in range(n + 1)]
+    if Xmax - Lx[-1] > step * 1e-6:
+        Lx.append(Xmax)
+    else:
+        Lx[-1] = Xmax
+    return Lx
+
+def GetData():
+    #получение данных
+    global Xmax, Xmin, Ymax, Ymin
+    global dX, dY, step
+    try:
+        tmpXmax = float(ent3.get())
+        tmpXmin = float(ent2.get())
+        tmpYmax = float(ent5.get())
+        tmpYmin = float(ent4.get())
+        tmpdY = float(ent7.get())
+        tmpdX = float(ent6.get())
+        tmpStep = float(ent8.get())
+    except ValueError:
+        showwarning(title="Ошибка ввода",
+                    message="Во всех полях должны быть числа")
+        return False
+    data = (tmpXmin, tmpXmax, tmpYmin, tmpYmax, tmpdX, tmpdY, tmpStep)
+    if (not all(isfinite(v) and abs(v) <= 1e6 for v in data) or
+            (tmpXmin >= tmpXmax) or
+            (tmpXmax > -1.001) or
+            (tmpYmin >= tmpYmax) or
+            (tmpdX <= 0) or
+            (tmpStep <= 0) or
+            ((tmpXmax - tmpXmin) / tmpStep > 20000)):
+        showwarning(title="Ошибка задания границ",
+                    message="Должны выполняться неравенства:\n"
+                            "Xmin < Xmax <= -1.001;\n"
+                            "Ymin < Ymax;\n"
+                            "Шаг меток > 0;\n"
+                            "dx > 0 (не более 20000 точек);\n"
+                            "все числа по модулю не больше 1000000")
+        return False
+    Xmin, Xmax, Ymin, Ymax, dX, dY, step = data
+    return True
+
+def SetScale():
+    #масштаб с учетом полей; график всегда помещается на полотне
+    global Kx, Ky, Ylow, Yhigh
+    values = [xy[1] for xy in SeriesY() + FunZ()]
+    Ylow = min(Ymin, min(values))
+    Yhigh = max(Ymax, max(values))
+    Kx = (MaxX - LEFT - RIGHT) / (Xmax - Xmin)
+    Ky = (MaxY - TOP - BOTTOM) / (Yhigh - Ylow)
+
+def PixX(x):
+    return LEFT + Kx * (x - Xmin)
+
+def PixY(y):
+    return MaxY - BOTTOM - Ky * (y - Ylow)
+
+def SetMark(a, b, LrBt=1):
+    #нанесение меток
+    ax_XY = []
+    if LrBt:
+        ax_XY.append((a, b))
+        ax_XY.append((a + 10, b))
+    else:
+        ax_XY.append((a, b))
+        ax_XY.append((a, b - 10))
+    cv.create_line(ax_XY, fill='black', width=2)
+
+def MarkStep(length):
+    #шаг меток не больше 30 делений на оси
+    h = dX
+    while length / h > 30:
+        h *= 2
+    return h
+
+def plotXY():
+    #рисование координатных линеек
+    x1, x2 = LEFT, MaxX - RIGHT
+    y1, y2 = TOP, MaxY - BOTTOM
+    cv.create_rectangle(x1, y1, x2, y2, fill="white",
+                        outline="green", width=2)
+    h = MarkStep(Yhigh - Ylow)
+    y = Ylow
+    flg = False
+    while y <= Yhigh:
+        textY = str(round(y, 2))
+        SetMark(x1, PixY(y), 1)
+        SetMark(x2 - 10, PixY(y), 1)
+        if flg:
+            cv.create_text(x1 - 5, PixY(y), text=textY, anchor=E)
+        y += h
+        flg = not flg
+    h = MarkStep(Xmax - Xmin)
+    x = Xmin
+    flg = False
+    while x <= Xmax:
+        textX = str(round(x, 2))
+        SetMark(PixX(x), y1 + 10, 0)
+        SetMark(PixX(x), y2, 0)
+        if flg:
+            cv.create_text(PixX(x), y2 + 5, text=textX, anchor=N)
+        x += h
+        flg = not flg
+    cv.create_text(MaxX / 2, 18, font="Ubuntu 14 bold",
+                   text="Вариант 7: графики y(x) и z(x)")
+    cv.create_text((x1 + x2) / 2, MaxY - 15, text="Ось X (аргумент)")
+    cv.create_text(20, (y1 + y2) / 2, text="Ось Y (значение функции)",
+                   angle=90)
+    cv.create_line(x1, 42, x1 + 40, 42, fill="blue", width=4)
+    cv.create_text(x1 + 48, 42, text="y(x) - сумма ряда", anchor=W)
+    cv.create_line(x1 + 200, 42, x1 + 240, 42, fill="red", width=2,
+                   dash=(8, 4))
+    cv.create_text(x1 + 248, 42, text="z(x) = arctg(x) + b", anchor=W)
+
+def Draw(event):
+    #подготовка полотна и вызов функций для рисования
+    if not GetData():
+        return
+    cv.delete("all")
+    SetScale()
+    plotXY()
+    Fdraw(SeriesY, 'blue', width=4)
+    Fdraw(FunZ, 'red', width=2, dash=(8, 4))
+
+def Fdraw(func, color, **style):
+    #получение значений функции, преобразование в пиксели, рисование на полотне
+    Lxy = func()
+    Lpix = [(PixX(x), PixY(y)) for x, y in Lxy]
+    cv.create_line(Lpix, fill=color, **style)
+
+def Final(event):
+    #завершение работы 
+    window_deleted()
+
+def window_deleted():
+    #завершение работы по [X]
+    if askyesno("Выход", "Завершить работу?"):
+        root.destroy()
+
+def showXY(event):
+    #вывод координат мыши
+    global ID1, ID2
+    x = event.x
+    y = event.y
+    if not (LEFT <= x <= MaxX - RIGHT and TOP <= y <= MaxY - BOTTOM):
+        return
+    ent0.delete(0, END)
+    ent1.delete(0, END)
+    ent0.insert(0, str(round(Xmin + (x - LEFT) / Kx, 2)))
+    ent1.insert(0, str(round(Ylow + (MaxY - BOTTOM - y) / Ky, 2)))
+    cv.delete(ID1)
+    cv.delete(ID2)
+    ID1 = cv.create_line(LEFT, y, MaxX - RIGHT, y, dash=(3, 5))
+    ID2 = cv.create_line(x, TOP, x, MaxY - BOTTOM, dash=(3, 5))
+
+
+root = Tk()
+root.title("Графика")
+
+root.protocol('WM_DELETE_WINDOW', window_deleted)
+root.resizable(False, False)
+
+Kp = 0.7
+
+MaxX = root.winfo_screenwidth() * Kp
+MaxY = root.winfo_screenheight() * Kp
+
+LEFT, RIGHT, TOP, BOTTOM = 90, 30, 60, 55
+
+cv = Canvas(root, width=MaxX, height=MaxY, bg="white")
+cv.grid(row=0, columnspan=9)
+cv.bind('<Button-1>', showXY)
+
+Xmin = -10.0
+Xmax = -1.01
+Ymin = -2.0
+Ymax = 2.0
+
+dY = 1.0
+dX = 0.5
+step = 0.01
+
+ID1 = 0
+ID2 = 0
+
+lba0 = Label(root, text="X:", width=10, fg="blue", font="Ubuntu 12")
+lba0.grid(row=1, column=0, sticky='e')
+ent0 = Entry(root, width=7, font="Ubuntu 12")
+ent0.grid(row=1, column=1, sticky='w')
+ent0.insert(0, 0)
+
+lba1 = Label(root, text="Y:", width=10, fg="blue", font="Ubuntu 12")
+lba1.grid(row=2, column=0, sticky='e')
+ent1 = Entry(root, width=7, font="Ubuntu 12")
+ent1.grid(row=2, column=1, sticky='w')
+ent1.insert(0, 0)
+
+lba2 = Label(root, text="Xmin:", width=10, fg="blue", font="Ubuntu 12")
+lba2.grid(row=1, column=2, sticky='e')
+ent2 = Entry(root, width=7, font="Ubuntu 12")
+ent2.grid(row=1, column=3)
+ent2.insert(0, Xmin)
+
+lba3 = Label(root, text="Xmax:", width=10, fg="blue", font="Ubuntu 12")
+lba3.grid(row=1, column=4, sticky='e')
+ent3 = Entry(root, width=7, font="Ubuntu 12")
+ent3.grid(row=1, column=5)
+ent3.insert(0, Xmax)
+
+lba4 = Label(root, text="Ymin:", width=10, fg="blue", font="Ubuntu 12")
+lba4.grid(row=2, column=2, sticky='e')
+ent4 = Entry(root, width=7, font="Ubuntu 12")
+ent4.grid(row=2, column=3)
+ent4.insert(0, Ymin)
+
+lba5 = Label(root, text="Ymax:", width=10, fg="blue", font="Ubuntu 12")
+lba5.grid(row=2, column=4, sticky='e')
+ent5 = Entry(root, width=7, font="Ubuntu 12")
+ent5.grid(row=2, column=5)
+ent5.insert(0, Ymax)
+
+lba6 = Label(root, text="Шаг меток:", width=10, fg="blue", font="Ubuntu 12")
+lba6.grid(row=1, column=6, sticky='e')
+ent6 = Entry(root, width=7, font="Ubuntu 12")
+ent6.grid(row=1, column=7)
+ent6.insert(0, dX)
+
+lba7 = Label(root, text="Смещение b:", width=12, fg="blue", font="Ubuntu 12")
+lba7.grid(row=2, column=6, sticky='e')
+ent7 = Entry(root, width=7, font="Ubuntu 12")
+ent7.grid(row=2, column=7)
+ent7.insert(0, dY)
+
+lba8 = Label(root, text="Шаг dx:", width=10, fg="blue", font="Ubuntu 12")
+lba8.grid(row=3, column=6, sticky='e')
+ent8 = Entry(root, width=7, font="Ubuntu 12")
+ent8.grid(row=3, column=7)
+ent8.insert(0, step)
+
+btn1 = Button(root, width=20, bg="#ccc", text="Рисовать")
+btn1.grid(row=1, column=8)
+btn1.bind("<Button-1>", Draw)
+
+btn2 = Button(root, width=20, bg="#ccc", text="Выход")
+btn2.grid(row=2, column=8)
+btn2.bind("<Button-1>", Final)
+
+root.mainloop()    
